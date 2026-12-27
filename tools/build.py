@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
-# 日常韓語片語 500：由 tools/src/*.txt 產生 data.js、data/phrases.csv（在 tools 資料夾執行：python3 build.py）
+# 日常韓語片語 500：由 tools/src/*.txt 產生 data.js、data/phrases.csv、dialogs.csv、numbers.csv（在 tools 資料夾執行：python3 build.py）
 # 片語檔格式：級別|語氣|韓文|中文|例句|例句中文|小提醒；新的情境檔加在 CATS 最後面（編號才會接在後面，舊編號不能改）
 # 日常對話：src/dialogs.txt（格式寫在檔案開頭）；python3 build.py --fixture-dlg 寫入對話編號檔（只在新對話發布前做）
+# 韓文數字：src/numbers.txt（數字表和生活中的數字，格式寫在檔案開頭），產生 window.NUMS、NUMCTX、NUMX 和 data/numbers.csv
 import re, json, csv, os, sys, collections
 from roman import roman, syll_roman
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
@@ -46,6 +47,29 @@ SD = []
 for ln, l in rows('sounds.txt'):
     t, d, w, p = l.split('|')
     SD.append([t, d, w, p, roman(w)])
+# ---------- 韓文數字（src/numbers.txt）：字母頁的 🔢 韓文數字、數字小測驗 ----------
+NCTX = [('money','💰','價錢'),('time','⏰','時間'),('age','🎂','年齡'),('count','🍎','個數與人數'),('date','📅','日期'),('code','📞','電話、號碼與樓層')]
+NT = {'S': [], 'N': []}; NX = []
+for ln, l in rows('numbers.txt'):
+    f = [x.strip() for x in l.split('|')]; where = f'numbers.txt 第 {ln} 行'
+    if len(f) != 5: err.append(f'{where}：欄位數 {len(f)}（要 5 個）'); continue
+    if f[0] in NT:
+        g, n, ko, cf, note = f
+        chk(n.isdigit() and re.fullmatch(r'[가-힣]+', ko) is not None and (not cf or re.fullmatch(r'[가-힣]+', cf) is not None), f'{where}：數字表要寫「組|數字|韓文|接單位時的說法|小提醒」')
+        chk(not (set(note) & SIMP), f'{where}：中文有簡體字 {set(note) & SIMP}')
+        NT[g].append([int(n), ko, roman(ko), cf, roman(cf) if cf else '', note])
+        continue
+    c, disp, ko, zh, note = f
+    chk(c in [x[0] for x in NCTX], f'{where}：沒有 {c} 這個情境')
+    chk(re.fullmatch(r'[가-힣]+( [가-힣]+)*', ko) is not None, f'{where}：韓文只用韓文字和空白（數字寫成韓文、不加標點）：{ko}')
+    chk(re.search(r'[0-9]', disp) is not None and zh, f'{where}：顯示的數字要有阿拉伯數字、中文不能空白')
+    for s2 in (zh, note): chk(not (set(s2) & SIMP), f'{where}：中文有簡體字 {set(s2) & SIMP}')
+    NX.append([c, disp, ko, roman(ko), zh, note])
+for c, _, _ in NCTX:
+    xs = [x for x in NX if x[0] == c]
+    chk(len(xs) >= 6, f'數字情境 {c}：至少 6 個（現在 {len(xs)} 個）')
+    chk(len({x[1] for x in xs}) == len(xs) and len({x[2] for x in xs}) == len(xs), f'數字情境 {c}：顯示的數字和韓文都不能重複')
+chk([x[0] for x in NT['S']] == sorted(x[0] for x in NT['S']) and [x[0] for x in NT['N']] == sorted(x[0] for x in NT['N']), '數字表要由小到大')
 # ---------- 日常對話（src/dialogs.txt） ----------
 # 找出一句裡用到的片語：片語去掉句尾標點後整段出現、前後不接韓文字；問句片語（? 結尾）只算問句，其他片語不算問句
 # （괜찮아요. 和 괜찮아요? 分開）；被比較長的片語包住的不算（늦어서 죄송해요 裡的 죄송해요）；一個字的片語（네、응）不算
@@ -103,6 +127,7 @@ cloze = sum(1 for x in PH if re.sub(r'[.!?~]+$', '', x[3]) in x[6])
 print('片語', len(PH), '情境', dict(cnt)); print('級別', dict(sorted(lvc.items())), '語氣', dict(tc)); print('例句裡找得到片語（可以出填空題）', cloze)
 print('字母', collections.Counter(h[0] for h in HG), '音變', len(SD))
 print('對話', len(DLG), '段、', sum(len(d['l']) for d in DLG), '句；每段用到的片語', [len(d['ph']) for d in DLG])
+print('數字表 漢字', len(NT['S']), '固有', len(NT['N']), '；生活中的數字', len(NX), collections.Counter(x[0] for x in NX))
 J = lambda o: json.dumps(o, ensure_ascii=False, separators=(',', ':'))
 out = ['/* 日常韓語片語 500：資料（自動產生，請勿手改；來源 tools/src/*.txt，產生程式 tools/build.py） */',
        'window.LEVELS=' + J(LEVELS) + ';', 'window.CATS=' + J([dict(id=c, zh=z, icon=i) for _, c, z, i in CATS]) + ';',
@@ -114,7 +139,9 @@ out = ['/* 日常韓語片語 500：資料（自動產生，請勿手改；來�
        '/* 音變：[規則, 說明, 寫法, 實際唸法, 拼音] */',
        'window.SOUNDS=' + J(SD) + ';',
        '/* 日常對話：{id 編號（情境-順序）, c 情境, lv 級別, t 標題, r 角色名字（中文）, k 角色的韓文名字（評分時不算分）, l 台詞 [[0＝A／1＝B, 韓文, 羅馬拼音, 中文]], ph 用到的片語編號} */',
-       'window.DIALOGS=' + J(DLG) + ';']
+       'window.DIALOGS=' + J(DLG) + ';',
+       '/* 韓文數字：NUMS.S 漢字數字、NUMS.N 固有數字 [數字, 韓文, 拼音, 接單位時的說法, 拼音, 小提醒]；NUMCTX [情境, 圖示, 中文]；NUMX 生活中的數字 [情境, 顯示, 韓文, 拼音, 中文, 小提醒] */',
+       'window.NUMS=' + J(NT) + ';', 'window.NUMCTX=' + J(NCTX) + ';', 'window.NUMX=' + J(NX) + ';']
 open(os.path.join(ROOT, 'data.js'), 'w', encoding='utf-8').write('\n'.join(out) + '\n')
 os.makedirs(os.path.join(ROOT, 'data'), exist_ok=True)
 with open(os.path.join(ROOT, 'data', 'phrases.csv'), 'w', encoding='utf-8-sig', newline='') as fo:
@@ -124,6 +151,12 @@ with open(os.path.join(ROOT, 'data', 'dialogs.csv'), 'w', encoding='utf-8-sig', 
     w = csv.writer(fo, lineterminator='\n'); w.writerow(['對話編號','情境','級別','標題','句','說話的人','韓文','羅馬拼音','中文'])
     for d in DLG:
         for i, (who, kt, rt, zt) in enumerate(d['l'], 1): w.writerow([d['id'], cz[d['c']], LEVELS[d['lv']-1]['zh'], d['t'], i, d['r'][who], kt, rt, zt])
+with open(os.path.join(ROOT, 'data', 'numbers.csv'), 'w', encoding='utf-8-sig', newline='') as fo:
+    w = csv.writer(fo, lineterminator='\n'); w.writerow(['種類','情境','數字','韓文','羅馬拼音','接單位時','中文','小提醒'])
+    for g, gz in (('S', '漢字數字'), ('N', '固有數字')):
+        for n, ko, r, cf, cr, note in NT[g]: w.writerow([gz, '', n, ko, r, cf, '', note])
+    nz = {c: z for c, _, z in NCTX}
+    for c, disp, ko, r, zh, note in NX: w.writerow(['生活中的數字', nz[c], disp, ko, r, '', zh, note])
 fd = os.path.join(ROOT, 'tests', 'fixtures', 'dialogs_v1.json')
 if '--fixture-dlg' in sys.argv:
     json.dump({d['id']: d['t'] for d in DLG}, open(fd, 'w', encoding='utf-8'), ensure_ascii=False, indent=0)

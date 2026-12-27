@@ -31,6 +31,15 @@ main{max-width:720px;margin:0 auto;padding:12px}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 .chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:5px 12px;font-size:.88rem;cursor:pointer}
 .chip.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.chip:disabled{opacity:.45;cursor:default}
+/* 片語頁篩選區：級別一行（放不下可以左右滑）、三個選單一行 */
+.chips.one{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding-bottom:2px}
+.chips.one::-webkit-scrollbar{display:none}
+.chips.one{gap:5px}.chips.one .chip{flex:0 0 auto;padding:5px 9px}
+.fcard{padding:12px}
+.fsel{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0}
+.fsel select{width:100%;min-width:0;font-size:.86rem;padding:6px 4px;min-height:38px}
+.frow{gap:6px}.frow .sp{flex:1}
 label{display:inline-flex;align-items:center;gap:4px;font-size:.92rem}
 .lv,.tone{display:inline-block;border-radius:6px;padding:0 7px;font-size:.75rem;color:#fff;font-weight:700;vertical-align:middle;white-space:nowrap}
 .lv1{background:var(--l1)}.lv2{background:var(--l2)}.lv3{background:var(--l3)}.lv4{background:var(--l4)}.lv5{background:var(--l5)}
@@ -92,6 +101,18 @@ input[type=search]{width:100%}
 .hbout{margin-top:10px;align-items:baseline}
 .snd{padding:3px 0;border-bottom:1px dashed var(--line)}.snd .ib{min-height:30px}
 .tn{margin:6px 0}
+/* 🔢 韓文數字 */
+.nrule{background:var(--pri2);border-radius:10px;padding:6px 10px;margin:6px 0;font-size:.95rem}
+.ngrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:6px;margin:6px 0}
+.nt{display:flex;flex-direction:column;align-items:center;justify-content:center;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:5px 2px;min-height:64px;cursor:pointer;line-height:1.25}
+.nt b{font-size:1.05rem}.nt>span{font-size:1.1rem}.nt .rom{font-size:.72rem;display:block}.nt .cf{font-size:.75rem;color:var(--mut)}.nt .cf span{color:var(--ink);font-weight:600}
+.card{scroll-margin-top:58px}
+details.nx{border:1px solid var(--line);border-radius:10px;margin:6px 0;padding:0 10px}
+details.nx summary{cursor:pointer;padding:9px 0;font-weight:700;min-height:40px}
+.nxr{padding:6px 0;border-top:1px dashed var(--line)}.nxr .nd{display:inline-block;min-width:4.2em}.nxr .nk{font-size:1.08rem;font-weight:600}.nxr .ib{min-height:30px}
+.nxr small{display:block}
+.nbig{font-size:2rem;font-weight:700;margin:6px 0;line-height:1.2}
+.ex .nk{font-size:1.15rem;font-weight:700}
 .hqo{display:grid;grid-template-columns:1fr 1fr;gap:8px}.hqo .opt{margin:0;font-size:1.35rem}
 /* 🎭 日常對話 */
 .dl{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%;text-align:left;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:10px 12px;margin:0 0 8px;font-size:.95rem;cursor:pointer;min-height:44px}

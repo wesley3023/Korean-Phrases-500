@@ -1,4 +1,4 @@
-// 資料檢查：500 個片語、五級、十種情境各 50 個、沒有重複、編號不變、欄位完整、羅馬拼音、語氣標籤、例句填空、中文用台灣常用字、字母頁資料、20 段日常對話
+// 資料檢查：500 個片語、五級、十種情境各 50 個、沒有重複、編號不變、欄位完整、羅馬拼音、語氣標籤、例句填空、中文用台灣常用字、字母頁資料、20 段日常對話、韓文數字
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const dir = process.argv[2] || '..';
 const window = {}; vm.runInNewContext(fs.readFileSync(path.join(dir, 'data.js'), 'utf8'), { window });
@@ -46,4 +46,18 @@ ok(DL.every(d => d.t && d.lv >= 1 && d.lv <= 5 && d.r.length === 2 && d.r.every(
 ok(DL.every(d => d.l.every(x => /[가-힣]/.test(x[1]) && !/[0-9A-Za-z]/.test(x[1]) && /[.!?]$/.test(x[1]) && /^[\x20-\x7e]+$/.test(x[2]) && x[2] === x[2].toLowerCase() && x[3].trim())), '每句都有韓文（只用韓文字、有句尾標點）、羅馬拼音和中文');
 ok(DL.every(d => d.ph.length >= 3 && d.ph.every(id => P.some(r => r[0] === id && d.l.some(x => x[1].includes(r[3].replace(/[.!?~]+$/, '')))))), `每段至少用到 3 個 App 裡的片語（${DL.map(d => d.ph.length).join('/')}）`);
 ok(!DL.some(d => SIMP.test(d.t + d.l.map(x => x[3]).join(''))), '對話中文用台灣常用字');
+// 🔢 韓文數字（字母頁）：兩套數字、生活中的數字（每種情境至少 6 個、顯示的數字和韓文不重複、只用韓文字、拼音照唸法）
+const NS = window.NUMS, NX = window.NUMX, NCX = window.NUMCTX;
+ok(NS && NS.S.length >= 15 && NS.N.length >= 18, `數字表：漢字數字 ${NS.S.length} 個、固有數字 ${NS.N.length} 個`);
+const nk = (g, n) => (NS[g].find(x => x[0] === n) || [])[1];
+ok(nk('S', 1) === '일' && nk('S', 10) === '십' && nk('S', 100) === '백' && nk('S', 10000) === '만' && nk('N', 1) === '하나' && nk('N', 10) === '열' && nk('N', 20) === '스물' && nk('N', 90) === '아흔', '數字表：일、십、백、만；하나、열、스물、아흔');
+ok(['하나:한', '둘:두', '셋:세', '넷:네', '스물:스무'].every(t => { const [a, c] = t.split(':'); return NS.N.some(x => x[1] === a && x[3] === c) }) && NS.S.some(x => x[0] === 0 && x[3] === '공'), '接單位時的說法：한、두、세、네、스무；電話號碼的 0＝공');
+ok(NCX.length === 6 && NCX.every(([c]) => { const xs = NX.filter(x => x[0] === c); return xs.length >= 6 && new Set(xs.map(x => x[1])).size === xs.length && new Set(xs.map(x => x[2])).size === xs.length }), `生活中的數字：6 種情境、每種至少 6 個、顯示的數字和韓文都不重複（共 ${NX.length} 個）`);
+ok(NX.every(x => /^[가-힣]+( [가-힣]+)*$/.test(x[2]) && /[0-9]/.test(x[1]) && /^[a-z ]+$/.test(x[3]) && x[4].trim()), '生活中的數字：韓文只用韓文字、顯示的數字有阿拉伯數字、拼音只用英文小寫字母、都有中文');
+const NR = Object.fromEntries(NX.map(x => [x[2], x[3]]));
+const nspot = { '유월': 'yuwol', '시월': 'siwol', '스무 살': 'seumu sal', '열여덟 살': 'yeollyeodeol sal', '세 시 삼십 분': 'se si samsip bun', '삼천오백 원': 'samcheonobaek won', '공일공 일이삼사 오육칠팔': 'gongilgong irisamsa oyukchilpal', '팔월 십오 일': 'parwol sibo il', '일일구': 'irilgu' };
+ok(Object.entries(nspot).every(([k, v]) => NR[k] === v), '數字的羅馬拼音照唸法（유월、시월、열여덟＝yeollyeodeol、팔월＝parwol、일일구＝irilgu）' + Object.entries(nspot).filter(([k, v]) => NR[k] !== v).map(([k]) => ' ' + k + '=' + NR[k]).join(''));
+const nx = c => NX.filter(x => x[0] === c).map(x => x[2]);
+ok(nx('time').every(k => /^(한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|열한|열두) 시/.test(k)) && nx('money').every(k => / 원$/.test(k)) && nx('age').every(k => / 살$/.test(k)), '用法：幾點用固有數字（한 시、세 시…）、價錢都是 ~ 원、年齡都是 ~ 살');
+ok(!SIMP.test(NX.map(x => x[4] + x[5]).join('') + NS.S.concat(NS.N).map(x => x[5]).join('')), '數字的中文用台灣常用字');
 process.exit(fail ? 1 : 0);

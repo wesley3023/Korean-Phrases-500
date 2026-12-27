@@ -21,6 +21,8 @@ NASAL = {'ㄱ':'ㅇ','ㄷ':'ㄴ','ㅂ':'ㅁ'}
 OVERRIDE = {
   '맛없어요':'madeopseoyo','맛없다':'madeopda',
   '지하철역이':'jihacheollyeogi','지하철역':'jihacheollyeok','명동역':'myeongdongnyeok','강남역에':'gangnamnyeoge','강남역':'gangnamnyeok','서울역':'seoullyeok',
+  # 數字（ㄴ 添加）：열여덟＝[열려덜]、열여섯＝[열려섣]、십육＝[심뉵]
+  '열여덟':'yeollyeodeol','열여섯':'yeollyeoseot','십육':'simnyuk',
 }
 def dec(ch):
     s = ord(ch) - 0xAC00

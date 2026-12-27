@@ -1,11 +1,11 @@
 /* 日常韓語片語 500
    給初學者的韓語日常片語 App（純 JavaScript，可離線）。
    段落：1 版本與工具 2 學習紀錄 3 發音、語音辨識與評分 4 今日 5 學習卡片（看韓文想中文、看中文說韓文）
-         6 片語清單 7 測驗 8 字母（字母表、拼字、字母小測驗、音變、說話的禮貌程度） 9 聽力自動播放 10 進度與設定 11 啟動與更新 */
+         6 片語清單 7 測驗 8 字母（字母表、拼字、字母小測驗、🔢 韓文數字與數字小測驗、音變、說話的禮貌程度） 9 聽力自動播放 10 進度與設定 11 啟動與更新 */
 'use strict';
 /* ---------- 1 版本與工具 ---------- */
-const APP_VERSION='1.1.0';
-const WHATSNEW='🎭 日常對話 20 段：先聽整段，再選一個角色，用 🎤 說出你的台詞';
+const APP_VERSION='1.2.0';
+const WHATSNEW='🔢 韓文數字＋數字小測驗（字母頁）、子音搜尋（ㄱㅅㅎㄴㄷ）、測驗可以只考這 7 天學的';
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
@@ -36,7 +36,7 @@ const KEY='kophrases500v1';
 const IV=[0,1,2,4,7,15,30,60,120];  /* 級數 0–8 的複習間隔（天） */
 const KNOWN_STAGE=5;                /* 級數 5 以上＝已會 */
 let store=load();
-function blank(){return{v:1,s:{},fav:[],days:{},quiz:[],hq:[],dlg:{},lastVer:'',lastBackup:'',set:{lv:1,newN:10,rate:0.9,fs:17,theme:'auto',speakReview:true,rom:true,dlgDiff:'ko',dlgAuto:true,lsZh:true,lsEx:true,lsRep:1,lsGap:false}}}
+function blank(){return{v:1,s:{},fav:[],days:{},quiz:[],hq:[],nq:[],dlg:{},lastVer:'',lastBackup:'',set:{lv:1,newN:10,rate:0.9,fs:17,theme:'auto',speakReview:true,rom:true,dlgDiff:'ko',dlgAuto:true,lsZh:true,lsEx:true,lsRep:1,lsGap:false,instHide:false}}}
 function load(){try{const o=JSON.parse(localStorage.getItem(KEY));if(o&&o.v===1){const b=blank();o.set=Object.assign(b.set,o.set||{});return Object.assign(b,o)}}catch(e){}return blank()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(store))}catch(e){toast('⚠️ 無法儲存學習紀錄')}}
 const rec=id=>store.s[id];
@@ -54,6 +54,8 @@ const daysSince=d=>Math.round((new Date(today()+'T12:00:00')-new Date(d+'T12:00:
 /* 常忘的片語：答錯過的，先排答錯次數多的、再排級數低的 */
 function weakList(n){return P.filter(x=>{const r=rec(x.id);return r&&r.ng>0}).sort((a,b)=>(rec(b.id).ng-rec(a.id).ng)||(rec(a.id).st-rec(b.id).st)).slice(0,n)}
 function addPractice(n){store.days[today()]=(store.days[today()]||0)+n;save()}
+/* 這 7 天（含今天）第一次學的片語：測驗可以只考這些（f＝第一次學的日期） */
+function weekIds(){const d0=addDays(today(),-6);return P.filter(x=>{const r=rec(x.id);return!!r&&!!r.f&&r.f>=d0}).map(x=>x.id)}
 function streak(){let n=0,d=today();if(!store.days[d])d=addDays(d,-1);while(store.days[d]){n++;d=addDays(d,-1)}return n}
 /* ---------- 3 發音、語音辨識與評分 ---------- */
 let voice=null,voice2=null,zhVoice=null,voicesLoaded=false;
@@ -118,17 +120,26 @@ const dec=c=>{const s=c.charCodeAt(0)-H0;return[Math.floor(s/588),Math.floor(s%5
 const comp=(a,b,c)=>String.fromCharCode(H0+(a*21+b)*28+c);
 /* 評分用：ㅐ／ㅔ、ㅒ／ㅖ、ㅙ／ㅞ／ㅚ 現在唸起來幾乎一樣（돼요＝되요、뭐예요＝뭐에요），當成同一個字 */
 function foldSyl(c){let[a,b,d]=dec(c);if(b===1)b=5;else if(b===3)b=7;else if(b===10||b===11)b=15;if(b===7&&a===11)b=5;return comp(a,b,d)}
-/* 數字：辨識結果常寫成阿拉伯數字（3시、5분、10000원），換成韓文唸法再比（漢字數字、固有數字兩種都試） */
+/* 數字：辨識結果常寫成阿拉伯數字（3시 30분、25살、10000원、6월、010-1234-5678），換成韓文唸法再比（見 numVariants） */
 const SINO=['','일','이','삼','사','오','육','칠','팔','구'];
 function sino(n){if(!n)return'영';let s='';const m=Math.floor(n/10000);if(m)s+=(m>1?sino(m):'')+'만';n%=10000;[[1000,'천'],[100,'백'],[10,'십']].forEach(([v,w])=>{const d=Math.floor(n/v);if(d)s+=(d>1?SINO[d]:'')+w;n%=v});return s+SINO[n]}
 const NAT=['','한','두','세','네','다섯','여섯','일곱','여덟','아홉'],NTEN=['','열','스물','서른','마흔','쉰','예순','일흔','여든','아흔'];
 function native(n){if(n<1||n>99)return null;if(n===20)return'스무';return NTEN[Math.floor(n/10)]+NAT[n%10]}
 /* 外來語的不同寫法：辨識結果換成 App 裡的標準寫法再比（口語常說 화이팅，標準寫法 파이팅） */
 const ALIAS=[[/화이팅/g,'파이팅']];
+/* 依後面的單位選唸法：幾點、幾個、幾歲…（시、개、명、살、잔、병…）用固有數字（세 시、스무 살），錢、幾分、日期、樓層…用漢字數字，
+   6월＝유월、10월＝시월；번 兩種都試（칠 번 버스、한 번 더）。另外也試：全部漢字數字、全部固有數字、一個數字一個數字唸（電話號碼，0＝공）。
+   3:30 先換成 3시 30분。 */
+const NAT_UNIT=/^\s*(시|개(?!월)|명|살|잔|병|권|마리|장|사람|달|군데|가지|그릇|켤레|송이|번째)/;
+function numCtx(s,beon){return s.replace(/\d+/g,(d,i,str)=>{const n=+d,after=str.slice(i+d.length);
+  if(/^\s*월/.test(after)&&(n===6||n===10))return n===6?'유':'시';
+  if(n>=1&&n<100&&(NAT_UNIT.test(after)||(beon&&/^\s*번(?!째)/.test(after))))return native(n);
+  return sino(n)})}
 function numVariants(s){
-  s=ALIAS.reduce((t,[a,b])=>t.replace(a,b),String(s)).replace(/(\d),(?=\d{3})/g,'$1').replace(/\+/g,' 플러스 ');
+  s=ALIAS.reduce((t,[a,b])=>t.replace(a,b),String(s)).replace(/(\d),(?=\d{3})/g,'$1').replace(/\+/g,' 플러스 ')
+   .replace(/(\d{1,2}):(\d{2})/g,(m,h,mm)=>h+'시'+(+mm?' '+(+mm)+'분':''));
   if(!/\d/.test(s))return[s];
-  return[s.replace(/\d+/g,d=>sino(+d)),s.replace(/\d+/g,d=>native(+d)||sino(+d))];
+  return[...new Set([numCtx(s,false),numCtx(s,true),s.replace(/\d+/g,d=>sino(+d)),s.replace(/\d+/g,d=>native(+d)||sino(+d)),s.replace(/\d/g,c=>c==='0'?'공':SINO[+c])])];
 }
 const sylls=s=>[...String(s)].filter(isH).map(foldSyl);
 /* 人名辨識常寫成別的字（민지 → 민주），不算分 */
@@ -171,10 +182,12 @@ function newQueue(lv){
   let out=pick(lv);for(let l=lv+1;out.length<store.set.newN&&l<=5;l++)out=out.concat(pick(l));
   return out;
 }
+/* 今天的新片語：每天 newN 個，扣掉今天已經學過的（第一次學是今天、而且答過題；在清單標成已會的不算），學完就顯示「今天的份都完成了」 */
+function todayNew(){const t=today(),done=P.filter(x=>{const r=rec(x.id);return!!r&&r.f===t&&r.n>0}).length;return newQueue(store.set.lv).slice(0,Math.max(0,store.set.newN-done))}
 const dueList=()=>P.filter(x=>isDue(x.id)).sort((a,b)=>rec(a.id).due.localeCompare(rec(b.id).due)||a.lv-b.lv);
 function lvStats(l){const a=P.filter(x=>!l||x.lv===l);return{all:a.length,learn:a.filter(x=>rec(x.id)).length,known:a.filter(x=>status(x.id)==='known').length}}
 function renderToday(){
-  const lv=store.set.lv,due=dueList(),nq=newQueue(lv).slice(0,store.set.newN),done=store.days[today()]||0;
+  const lv=store.set.lv,due=dueList(),nq=todayNew(),done=store.days[today()]||0,wk=weekIds().length,more=newQueue(lv).length;
   const tot=lvStats(0);
   /* 目標數量依字庫計算（入門＋基礎、＋實用、＋進階、＋熟練的累計數） */
   const cum=l=>P.filter(x=>x.lv<=l).length;
@@ -189,11 +202,12 @@ function renderToday(){
   <div class="card"><h2>今天的學習</h2>
    <div class="kpis"><div><b>${due.length}</b><span>待複習</span></div><div><b>${nq.length}</b><span>新片語</span></div><div><b>${done}</b><span>今天已練</span></div></div>
    <p></p><button class="btn pri big" id="goStudy" ${due.length+nq.length?'':'disabled'}>▶ 開始今天的學習</button>
-   ${due.length+nq.length?'':'<p class="muted">🎉 今天的份都完成了！可以做口說練習，或去「🎯 測驗」再練練。</p>'}
-   ${store.set.speakReview?'<p class="muted">複習的片語會先給你看中文，請用 🎤 說出韓文。</p>':''}
+   ${due.length+nq.length?'':`<p class="muted">🎉 今天的份都完成了！可以做口說練習、考考這 7 天學的片語${more?'，或多學幾個':''}。</p><div class="nexts">${wk>=4?`<button class="btn big" id="goWeekQuiz">📝 考考這 7 天學的（${wk} 個）</button>`:''}${more?'<button class="btn big" id="goMore">➕ 再學 5 個新片語</button>':''}</div>`}
+   ${store.set.speakReview&&due.length+nq.length?'<p class="muted">複習的片語會先給你看中文，請用 🎤 說出韓文。</p>':''}
    <div class="grid2"><button class="btn big" id="goSpeak" ${tot.learn?'':'disabled'}>🎤 口說練習</button><button class="btn big" id="goListen">🎧 聽力播放</button></div>
    ${tot.learn?'':'<p class="muted">學過片語之後，就能做「看中文說韓文」的口說練習。</p>'}
   </div>
+  ${installCard()}
   <div class="card"><h2>你的片語進度：${tot.learn} / ${P.length}</h2>
    <div class="bar"><i style="width:${tot.learn/P.length*100}%"></i></div>
    <p class="muted">下一個目標：學完 ${next[0]} 個（${next[1]}）→ ${next[2]}。</p>
@@ -210,6 +224,25 @@ function renderToday(){
   const gh=$('#goHangul');if(gh)gh.onclick=()=>go('hangul');
   const gd=$('#goDlg');if(gd)gd.onclick=()=>openDlg(gd.dataset.id);
   const gb=$('#goBackup');if(gb)gb.onclick=()=>{go('stats');const c=$('#bkCard');if(c)c.scrollIntoView({block:'start'})};
+  const gw=$('#goWeekQuiz');if(gw)gw.onclick=()=>{QSET.src='week';startQuiz()};
+  const gm=$('#goMore');if(gm)gm.onclick=()=>{const ids=newQueue(lv).slice(0,5).map(x=>x.id);startStudy(ids,ids)};
+  const ig=$('#instGo');if(ig)ig.onclick=()=>{const e=bip;bip=null;if(!e)return renderToday();e.prompt();(e.userChoice||Promise.resolve({})).then(c=>{if(c&&c.outcome==='accepted'){store.set.instHide=true;save()}renderToday()})};
+  const ix=$('#instX');if(ix)ix.onclick=()=>{store.set.instHide=true;save();renderToday()};
+}
+/* 📲 加到主畫面：還沒加的時候說明怎麼加（iPhone 用 Safari 的分享選單；Android、電腦可以一鍵安裝）；加了以後全螢幕開啟、沒有網路也能用 */
+const STANDALONE=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;
+let bip=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();bip=e;if(cur==='today'&&$('#study').hidden)renderToday()});
+addEventListener('appinstalled',()=>{bip=null;store.set.instHide=true;save();if(cur==='today'&&$('#study').hidden)renderToday()});
+function installCard(){
+  if(STANDALONE||store.set.instHide)return'';
+  const how=IOS?'用 Safari 開啟這個網址，按下方的「分享」<b>⬆️</b> ›「加入主畫面」。'
+    :bip?'按下面的「安裝 App」。'
+    :/Android/i.test(navigator.userAgent)?'Chrome 右上角 <b>⋮</b> ›「加到主畫面」或「安裝應用程式」。'
+    :'電腦的 Edge／Chrome：網址列右邊的「安裝」圖示。';
+  return`<div class="card" id="instCard"><h2>📲 加到主畫面</h2><p class="muted">加到主畫面後像 App 一樣全螢幕開啟，沒有網路也能用。${how}</p>
+   <p class="muted small">以前在別的網址或舊手機學過？在舊的 App「📊 進度 › 💾 備份與還原」匯出備份，再到這裡匯入。</p>
+   <div class="row">${bip?'<button class="btn pri" id="instGo">📲 安裝 App</button>':''}<button class="btn sm" id="instX">知道了</button></div></div>`;
 }
 /* 口說練習：先練到期的，再練最不熟的（級數低、答錯多） */
 function speakIds(n){
@@ -219,7 +252,7 @@ function speakIds(n){
 }
 /* 聽力播放：今天要複習和要學的；都做完了就播學過的（隨機 30 個）；還沒學過就播目前級別的前 20 個 */
 function todayListenIds(){
-  const ids=[...dueList().map(x=>x.id),...newQueue(store.set.lv).slice(0,store.set.newN).map(x=>x.id)];
+  const ids=[...dueList().map(x=>x.id),...todayNew().map(x=>x.id)];
   if(ids.length)return ids;
   const learned=P.filter(x=>rec(x.id));
   return learned.length?shuffle(learned).slice(0,30).map(x=>x.id):newQueue(store.set.lv).slice(0,20).map(x=>x.id);
@@ -298,25 +331,30 @@ function answer(ok){
 }
 /* ---------- 6 片語清單 ---------- */
 const F={lv:0,c:'',st:'',t:'',q:'',shown:40};
-/* 搜尋：韓文、羅馬拼音（不分空格）、中文、例句都找得到 */
+/* 搜尋：韓文、羅馬拼音（不分空格）、中文、例句都找得到；也可以打子音找（ㄱㅅㅎㄴㄷ、감ㅅ → 감사합니다，和 💡 提示的寫法一樣） */
 const sq=s=>String(s).toLowerCase().replace(/[\s.,!?~'"-]/g,'');
+const JM=/[ㄱ-ㅎ]/,choOf=c=>isH(c)?CHO[dec(c)[0]]:c;
+function jamoHit(text,qa){const t=[...sq(text)],n=qa.length;for(let i=0;i+n<=t.length;i++){let k=0;while(k<n&&(JM.test(qa[k])?choOf(t[i+k])===qa[k]:t[i+k]===qa[k]))k++;if(k===n)return true}return false}
 function filtered(){
-  const q=sq(F.q.trim());
-  return P.filter(x=>(!F.lv||x.lv===F.lv)&&(!F.c||x.c===F.c)&&(!F.t||x.t===F.t)&&
+  const q=sq(F.q.trim()),qa=[...q],jm=JM.test(q);
+  const main=x=>sq(x.p).includes(q)||sq(x.r).includes(q)||sq(x.zh).includes(q)||(jm&&jamoHit(x.p,qa));
+  const a=P.filter(x=>(!F.lv||x.lv===F.lv)&&(!F.c||x.c===F.c)&&(!F.t||x.t===F.t)&&
    (!F.st||(F.st==='fav'?store.fav.includes(x.id):F.st==='due'?isDue(x.id):status(x.id)===F.st))&&
-   (!q||sq(x.p).includes(q)||sq(x.r).includes(q)||sq(x.zh).includes(q)||sq(x.ex).includes(q)||sq(x.exz).includes(q)));
+   (!q||main(x)||sq(x.ex).includes(q)||sq(x.exz).includes(q)||(jm&&jamoHit(x.ex,qa))));
+  /* 片語本身（韓文、拼音、中文）符合的排前面，只有例句符合的排後面 */
+  return q?[...a.filter(main),...a.filter(x=>!main(x))]:a;
 }
 function renderList(){
   const pg=$('#pg-list');
   if(!pg.dataset.init){
     pg.dataset.init=1;
-    pg.innerHTML=`<div class="card">
-     <input type="search" id="fq" placeholder="搜尋韓文、拼音或中文…" aria-label="搜尋">
-     <div class="chips" id="flv"><button class="chip on" data-lv="0">全部</button>${LV.map(l=>`<button class="chip" data-lv="${l.n}">${l.zh}</button>`).join('')}</div>
-     <div class="row"><select id="fc_" aria-label="情境"><option value="">全部情境</option>${window.CATS.map(c=>`<option value="${c.id}">${c.icon} ${c.zh}</option>`).join('')}</select>
+    pg.innerHTML=`<div class="card fcard">
+     <input type="search" id="fq" placeholder="搜尋韓文、拼音、中文或子音ㄱㅅㅎ" aria-label="搜尋韓文、拼音、中文或子音">
+     <div class="chips one" id="flv"><button class="chip on" data-lv="0">全部</button>${LV.map(l=>`<button class="chip" data-lv="${l.n}">${l.zh}</button>`).join('')}</div>
+     <div class="fsel"><select id="fc_" aria-label="情境"><option value="">全部情境</option>${window.CATS.map(c=>`<option value="${c.id}">${c.icon} ${c.zh}</option>`).join('')}</select>
      <select id="fst" aria-label="狀態"><option value="">全部狀態</option><option value="new">未學</option><option value="learn">學習中</option><option value="known">已會</option><option value="due">待複習</option><option value="fav">⭐ 收藏</option></select>
      <select id="ftn" aria-label="語氣"><option value="">全部語氣</option>${Object.entries(TONE).map(([k,v])=>`<option value="${k}">${v.zh}</option>`).join('')}</select></div>
-     <div class="row" style="margin-top:8px"><label><input type="checkbox" id="from" ${store.set.rom?'checked':''}> 顯示拼音</label><span class="muted" id="fcount"></span><button class="btn sm" id="flisten" style="margin-left:auto">🎧 播放這些</button><button class="btn sm" id="fstudy">▶ 練習這些</button></div></div>
+     <div class="row frow"><label><input type="checkbox" id="from" ${store.set.rom?'checked':''}> 拼音</label><span class="muted" id="fcount"></span><span class="sp"></span><button class="btn sm" id="flisten" aria-label="播放這些片語">🎧 播放</button><button class="btn sm" id="fstudy" aria-label="練習這些片語">▶ 練習</button></div></div>
      <div id="phRows"></div>`;
     $('#fq').oninput=e=>{F.q=e.target.value;F.shown=40;drawRows()};
     $$('#flv .chip').forEach(b=>b.onclick=()=>{F.lv=+b.dataset.lv;F.shown=40;$$('#flv .chip').forEach(c=>c.classList.toggle('on',c===b));drawRows()});
@@ -355,29 +393,34 @@ function clozeOf(x){
   if(i<0||c.length/x.ex.length>0.8)return null;
   return x.ex.slice(0,i)+'＿＿＿＿'+x.ex.slice(i+c.length);
 }
-let Q=null;const QSET={lvs:[1],type:'mix',n:10};
+let Q=null;const QSET={lvs:[1],type:'mix',n:10,src:'lv'};
 function renderQuiz(){
   if(!QSET.init){QSET.lvs=[store.set.lv];QSET.init=1}
-  const hist=store.quiz.slice(-5).reverse();
+  const hist=store.quiz.slice(-5).reverse(),wk=weekIds().length;
+  if(QSET.src==='week'&&wk<4)QSET.src='lv';
   $('#pg-quiz').innerHTML=`<div class="card"><h2>🎯 片語測驗</h2>
-   <p class="muted">選級別（可複選）</p><div class="chips" id="qlv">${LV.map(l=>`<button class="chip ${QSET.lvs.includes(l.n)?'on':''}" data-lv="${l.n}">${l.zh}</button>`).join('')}</div>
+   <p class="muted">範圍</p><div class="chips" id="qsrc"><button class="chip ${QSET.src==='lv'?'on':''}" data-s="lv">依級別</button><button class="chip ${QSET.src==='week'?'on':''}" data-s="week" ${wk>=4?'':'disabled'}>📝 這 7 天學的（${wk}）</button></div>
+   ${QSET.src==='week'?'<p class="muted small">只考這 7 天第一次學的片語，看看有沒有記住。</p>':`<p class="muted">選級別（可複選）</p><div class="chips" id="qlv">${LV.map(l=>`<button class="chip ${QSET.lvs.includes(l.n)?'on':''}" data-lv="${l.n}">${l.zh}</button>`).join('')}</div>`}
    <p class="muted">題型</p><div class="chips" id="qtp">${[['mix','🔀 混合'],...Object.entries(QT)].map(([k,v])=>`<button class="chip ${QSET.type===k?'on':''}" data-t="${k}">${v}</button>`).join('')}</div>
    <p class="muted">題數</p><div class="chips" id="qn">${[10,20,30].map(n=>`<button class="chip ${QSET.n===n?'on':''}" data-n="${n}">${n} 題</button>`).join('')}</div>
    <p></p><button class="btn pri big" id="qGo">開始測驗</button>
-   <p class="muted">答錯的片語會排進今天的複習。想練字母可以到「🔤 字母」頁做字母小測驗。</p></div>
-   ${hist.length?`<div class="card"><h2>最近的成績</h2>${hist.map(h=>`<div class="row"><span>${h.d}</span><span class="muted">${h.lv.map(n=>LV[n-1].zh).join('、')}</span><b style="margin-left:auto">${h.ok}/${h.n}</b></div>`).join('')}</div>`:''}`;
+   <p class="muted">答錯的片語會排進今天的複習。想練字母和數字，可以到「🔤 字母」頁做字母小測驗、數字小測驗。</p></div>
+   ${hist.length?`<div class="card"><h2>最近的成績</h2>${hist.map(h=>`<div class="row"><span>${h.d}</span><span class="muted">${h.t==='week'?'這 7 天學的':h.lv.map(n=>LV[n-1].zh).join('、')}</span><b style="margin-left:auto">${h.ok}/${h.n}</b></div>`).join('')}</div>`:''}`;
+  $$('#qsrc .chip').forEach(b=>b.onclick=()=>{QSET.src=b.dataset.s;renderQuiz()});
   $$('#qlv .chip').forEach(b=>b.onclick=()=>{const n=+b.dataset.lv,i=QSET.lvs.indexOf(n);if(i<0)QSET.lvs.push(n);else if(QSET.lvs.length>1)QSET.lvs.splice(i,1);renderQuiz()});
   $$('#qtp .chip').forEach(b=>b.onclick=()=>{QSET.type=b.dataset.t;renderQuiz()});
   $$('#qn .chip').forEach(b=>b.onclick=()=>{QSET.n=+b.dataset.n;renderQuiz()});
   $('#qGo').onclick=startQuiz;
 }
 function startQuiz(){
-  const pool=P.filter(x=>QSET.lvs.includes(x.lv));
+  const wk=QSET.src==='week'?weekIds():null;
+  if(wk&&wk.length<4){QSET.src='lv';return toast('這 7 天學的片語還不到 4 個')}
+  const pool=wk?wk.map(id=>BYID[id]):P.filter(x=>QSET.lvs.includes(x.lv));
   /* 先出學過的，再補未學的 */
   const learned=shuffle(pool.filter(x=>rec(x.id))),fresh=shuffle(pool.filter(x=>!rec(x.id)));
   const types=Object.keys(QT);
   openOverlay();
-  Q={lvs:QSET.lvs.slice().sort(),items:learned.concat(fresh).slice(0,QSET.n).map((x,i)=>{let t=QSET.type==='mix'?types[i%types.length]:QSET.type;const cz=t==='cloze'?clozeOf(x):null;if(t==='cloze'&&!cz)t='zh';return{x,t,cz}}),i:0,ok:0,wrong:[]};
+  Q={src:wk?'week':'lv',lvs:wk?[]:QSET.lvs.slice().sort(),items:learned.concat(fresh).slice(0,QSET.n).map((x,i)=>{let t=QSET.type==='mix'?types[i%types.length]:QSET.type;const cz=t==='cloze'?clozeOf(x):null;if(t==='cloze'&&!cz)t='zh';return{x,t,cz}}),i:0,ok:0,wrong:[]};
   Q.items=shuffle(Q.items);drawQ();
 }
 /* 選項：同級別；韓文（去掉標點）、中文意思（「；」分開的每個意思）都不能和別的選項一樣；先挑同情境的 */
@@ -394,7 +437,7 @@ function opts(x){
 function drawQ(){
   const el=$('#study');
   if(Q.i>=Q.items.length){
-    store.quiz.push({d:today(),lv:Q.lvs,n:Q.items.length,ok:Q.ok});store.quiz=store.quiz.slice(-50);save();
+    store.quiz.push(Object.assign({d:today(),lv:Q.lvs,n:Q.items.length,ok:Q.ok},Q.src==='week'?{t:'week'}:{}));store.quiz=store.quiz.slice(-50);save();
     el.innerHTML=`<div class="in"><div class="card" style="text-align:center"><h2>測驗結果：${Q.ok} / ${Q.items.length}</h2>
      ${Q.wrong.length?`<p class="muted">答錯的片語已排進今天的複習：</p>${Q.wrong.map(x=>`<p>${lvTag(x.lv)} <b lang="ko">${esc(x.p)}</b> ${esc(x.zh)}</p>`).join('')}`:'<p>💯 全部答對！</p>'}
      <button class="btn pri big" id="qEnd">完成</button></div></div>`;
@@ -440,16 +483,18 @@ function renderHangul(){
   $('#pg-hangul').innerHTML=`<div class="card"><h2>🔤 韓文字母（한글）</h2>
    <p>韓文字＝子音＋母音（＋收尾音），像注音一樣拼成一個方塊字：</p>
    <p class="hgeq" lang="ko">ㅎ＋ㅏ＋ㄴ＝한　ㄱ＋ㅡ＋ㄹ＝글 → <b>한글</b> <button class="ib" id="hgHangul" aria-label="念한글">🔊</button></p>
-   <p class="muted">母音寫在子音右邊（ㅏ ㅓ ㅣ…）或下面（ㅗ ㅜ ㅡ…）；沒有子音的字用 ㅇ 佔位置（아、오）。</p></div>
+   <p class="muted">母音寫在子音右邊（ㅏ ㅓ ㅣ…）或下面（ㅗ ㅜ ㅡ…）；沒有子音的字用 ㅇ 佔位置（아、오）。</p>
+   <div class="chips">${[['hgCard','🔤 字母表'],['numCard','🔢 數字'],['sndCard','🔁 音變'],['tnCard','🙇 禮貌']].map(([id,t])=>`<button class="chip" data-jump="${id}">${t}</button>`).join('')}</div></div>
   <div class="card" id="hgCard">${sel}${HGROUP.map(([g,t,d])=>`<h3>${t}</h3><p class="muted small">${d}</p><div class="hgrid">${HG.filter(h=>h.g===g).map(tile).join('')}</div>`).join('')}</div>
   <div class="card"><h2>🧩 拼字練習</h2><p class="muted">選子音、母音和收尾音，看看會拼出什麼字。</p>
    <div class="row"><select id="hbC" aria-label="子音">${[...CHO].map((c,i)=>`<option value="${i}" ${HB.c===i?'selected':''}>${c}</option>`).join('')}</select>＋<select id="hbV" aria-label="母音">${[...JUNG].map((c,i)=>`<option value="${i}" ${HB.v===i?'selected':''}>${c}</option>`).join('')}</select>＋<select id="hbF" aria-label="收尾音">${BFIN.map(([c,i])=>`<option value="${i}" ${HB.f===i?'selected':''}>${c||'（沒有）'}</option>`).join('')}</select></div>
    <div class="row hbout"><b class="hgbig" id="hbOut" lang="ko">${comp(HB.c,HB.v,HB.f)}</b><span class="rom inl" id="hbRom">${sylRom(HB.c,HB.v,HB.f)}</span><button class="ib" id="hbSay" aria-label="念出來">🔊</button></div></div>
   <div class="card"><h2>🎯 字母小測驗</h2><p class="muted">10 題：看字母選拼音、聽發音選字（分辨 가／카／까 這種很像的音）。</p><button class="btn pri" id="hqGo">開始字母小測驗</button>
    ${recent.length?`<p class="muted small">最近：${recent.map(h=>`${h.d.slice(5)} ${h.ok}/${h.n}`).join('・')}</p>`:''}</div>
-  <div class="card"><h2>🔁 常見的音變</h2><p class="muted">韓文有些字寫的和唸的不一樣。App 的羅馬拼音是照「唸法」寫的（只有硬音化不標）。</p>
+  ${numCard()}
+  <div class="card" id="sndCard"><h2>🔁 常見的音變</h2><p class="muted">韓文有些字寫的和唸的不一樣。App 的羅馬拼音是照「唸法」寫的（只有硬音化不標）。</p>
    ${(()=>{let last='';return window.SOUNDS.map((s,i)=>{const h=s[0]!==last?`<h3>${esc(s[0])}</h3>${s[1]?`<p class="muted small">${esc(s[1])}</p>`:''}`:'';last=s[0];return`${h}<div class="snd"><span lang="ko">${esc(s[2])}</span> → <span lang="ko">[${esc(s[3])}]</span> <span class="rom inl">${esc(s[4])}</span><button class="ib" data-snd="${i}" aria-label="念出來">🔊</button></div>`}).join('')})()}</div>
-  <div class="card"><h2>🙇 說話的禮貌程度</h2><p class="muted">韓文的句尾會表示禮貌程度。片語卡上的標籤：</p>
+  <div class="card" id="tnCard"><h2>🙇 說話的禮貌程度</h2><p class="muted">韓文的句尾會表示禮貌程度。片語卡上的標籤：</p>
    ${Object.entries(TONE).map(([k,v])=>`<div class="tn">${toneTag(k)} <span class="muted">${esc(v.d)}</span></div>`).join('')}
    <p class="muted">例：謝謝＝${ko('감사합니다')}（正式）、${ko('고마워요')}（禮貌）、${ko('고마워')}（半語）。初學先學「禮貌」的 -요，對誰說都不失禮。</p></div>`;
   $$('#pg-hangul .hg').forEach(b=>b.onclick=()=>{HSEL=HG[+b.dataset.i];renderHangul();sayLetter(HSEL);const c=$('#hgCard');if(c&&c.scrollIntoView)c.scrollIntoView({block:'start'})});
@@ -460,6 +505,76 @@ function renderHangul(){
   $('#hbSay').onclick=()=>speak($('#hbOut').textContent,1);
   $$('#pg-hangul [data-snd]').forEach(b=>b.onclick=()=>speak(window.SOUNDS[+b.dataset.snd][2]));
   $('#hqGo').onclick=startHQ;
+  $$('#pg-hangul [data-ng]').forEach(b=>b.onclick=async()=>{const x=NUMS[b.dataset.ng][+b.dataset.ni],t=++htok;stopSpeak();await speakP(x[1],{rate:0.75});if(t!==htok||!x[3])return;await sleep(300);if(t===htok)speakP(x[3],{rate:0.75})});
+  $$('#pg-hangul [data-nx]').forEach(b=>b.onclick=()=>speak(NX[+b.dataset.nx].k));
+  $$('#pg-hangul details.nx').forEach(d=>d.ontoggle=()=>{d.open?NXOPEN.add(d.dataset.c):NXOPEN.delete(d.dataset.c)});
+  $('#nqGo').onclick=startNQ;
+  $$('#pg-hangul [data-jump]').forEach(b=>b.onclick=()=>{const c=$('#'+b.dataset.jump);if(c&&c.scrollIntoView)c.scrollIntoView({block:'start',behavior:'smooth'})});
+}
+/* ---------- 8a 🔢 韓文數字 ----------
+   兩套數字：漢字數字（錢、幾分、日期、電話、樓層、號碼）、固有數字（個數、人數、年齡、幾點；接單位時 한、두、세、네、스무）。
+   生活中的數字（window.NUMX，情境：價錢、時間、年齡、個數與人數、日期、電話號碼與樓層），點 🔊 聽。
+   數字小測驗 10 題：聽唸法選數字、看數字選韓文、看數字用 🎤 說韓文（評分會把辨識出的 3시 30분、25살 換成韓文唸法）。store.nq＝成績 */
+const NUMS=window.NUMS||{S:[],N:[]},NUMCTX=window.NUMCTX||[],NCZ=Object.fromEntries(NUMCTX.map(c=>[c[0],c]));
+const NX=(window.NUMX||[]).map((r,i)=>({i,c:r[0],d:r[1],k:r[2],r:r[3],zh:r[4],n:r[5]}));
+const NXOPEN=new Set();
+function numCard(){
+  if(!NX.length)return'';
+  const tile=(g,x,i)=>`<button class="nt" data-ng="${g}" data-ni="${i}" aria-label="${x[0]}：${esc(x[1])}${x[3]?'、'+esc(x[3]):''}"><b>${x[0]}</b><span lang="ko">${esc(x[1])}</span>${store.set.rom?`<small class="rom">${esc(x[2])}</small>`:''}${x[3]?`<small class="cf">${g==='S'?'電話':'→'} <span lang="ko">${esc(x[3])}</span>${store.set.rom?' '+esc(x[4]):''}</small>`:''}</button>`;
+  const recent=store.nq.slice(-3).reverse();
+  return`<div class="card" id="numCard"><h2>🔢 韓文數字</h2>
+   <p class="muted">韓文有兩套數字，用在不同的地方：</p>
+   <div class="nrule"><b>漢字數字</b> ${ko('일、이、삼')}…<br><span class="muted">錢、幾分、日期、電話、樓層、號碼</span></div>
+   <div class="nrule"><b>固有數字</b> ${ko('하나、둘、셋')}…<br><span class="muted">個數、人數、年齡、幾點（只到 99）</span></div>
+   <p class="muted small">例：3:30＝${ko('세 시 삼십 분')}（幾點用固有數字、幾分用漢字數字）。</p>
+   <h3>漢字數字</h3><div class="ngrid">${NUMS.S.map((x,i)=>tile('S',x,i)).join('')}</div>
+   <p class="muted small">十一＝${ko('십일')}、二十＝${ko('이십')}、一百二十＝${ko('백이십')}，像中文一樣組合；一百、一千、一萬直接說 ${ko('백')}、${ko('천')}、${ko('만')}。</p>
+   <h3>固有數字</h3><p class="muted small">接單位時 1–4 和 20 會變短（→ 後面的說法）：${ko('한 개、두 명、세 시、네 살、스무 살')}</p><div class="ngrid">${NUMS.N.map((x,i)=>tile('N',x,i)).join('')}</div>
+   <h3>生活中的數字</h3><p class="muted small">點一下情境打開，按 🔊 聽唸法。</p>
+   ${NUMCTX.map(([c,ic,z])=>{const xs=NX.filter(x=>x.c===c);return`<details class="nx" data-c="${c}"${NXOPEN.has(c)?' open':''}><summary>${ic} ${esc(z)}（${xs.length}）</summary>${xs.map(x=>`<div class="nxr"><div><b class="nd">${esc(x.d)}</b> ${ko(x.k,'nk')}<button class="ib" data-nx="${x.i}" aria-label="念 ${esc(x.k)}">🔊</button></div>${romLine(x.r,'sm')}<small class="muted">${esc(x.zh)}${x.n?'・'+esc(x.n):''}</small></div>`).join('')}</details>`}).join('')}
+   <p></p><button class="btn pri" id="nqGo">🎯 數字小測驗</button>
+   <p class="muted small">10 題：聽唸法選數字、看數字選韓文${SR?'、看數字用 🎤 說出來':''}。${recent.length?`最近：${recent.map(h=>`${h.d.slice(5)} ${h.ok}/${h.n}`).join('・')}`:''}</p></div>`;
+}
+let NQ=null;
+const NQT={hear:'聽唸法選數字',read:'看數字選韓文',say:'看數字說韓文'};
+function nqItems(){
+  const types=SR?['hear','hear','hear','hear','read','read','read','say','say','say']:['hear','hear','hear','hear','hear','read','read','read','read','read'];
+  return shuffle(shuffle(NX).slice(0,10).map((x,k)=>({t:types[k],x,opts:shuffle([x,...shuffle(NX.filter(y=>y.c===x.c&&y!==x)).slice(0,3)])})));
+}
+function startNQ(){openOverlay();NQ={items:nqItems(),i:0,ok:0};nqReset();drawNQ()}
+function nqReset(){Object.assign(NQ,{done:0,pick:null,res:null,hint:0,tryMsg:''})}
+function drawNQ(){
+  const el=$('#study');
+  if(NQ.i>=NQ.items.length){
+    store.nq.push({d:today(),n:NQ.items.length,ok:NQ.ok});store.nq=store.nq.slice(-20);addPractice(1);
+    el.innerHTML=`<div class="in"><div class="card center"><h2>數字小測驗：${NQ.ok} / ${NQ.items.length}</h2><p>${NQ.ok>=8?'👍 數字說得不錯！買東西、約時間都用得到。':'💪 再看看「生活中的數字」、聽一聽，再考一次。'}</p><div class="row center"><button class="btn" id="nqAgain">🔁 再考一次</button><button class="btn pri" id="nqEnd">完成</button></div></div></div>`;
+    $('#nqAgain').onclick=startNQ;$('#nqEnd').onclick=()=>{NQ=null;closeOverlay()};return}
+  const it=NQ.items[NQ.i],x=it.x,cz=NCZ[x.c]||['','',''],done=NQ.done;
+  let ask='',body='';
+  if(it.t==='hear')ask=`<button class="btn" id="nqSay">🔊 再聽一次</button><p class="muted">聽到的是哪一個？</p>`;
+  else ask=`<div class="nbig">${esc(x.d)}</div><p class="muted">${it.t==='read'?'韓文怎麼說？':'用韓文說出來'}</p>`;
+  if(it.t==='say'){
+    if(!done)body=`<div class="hintline" lang="ko">${NQ.hint?esc(choHint(x.k))+(NQ.hint>1?'<br><span class="rom">'+esc(x.r)+'</span>':''):'&nbsp;'}</div>
+     <div class="row center"><button class="btn pri" id="nqMic">🎤 說出韓文</button><button class="btn sm" id="nqHint">💡 ${NQ.hint?'再提示':'提示'}</button><button class="btn sm" id="nqShow">看答案</button></div><div class="say center" id="nqRes">${NQ.tryMsg}</div>`;
+  }else{
+    const lab=it.t==='hear'?y=>`<b>${esc(y.d)}</b>`:y=>`${ko(y.k)}${romLine(y.r,'sm')}`;
+    body=`<div id="nqOpts" class="${it.t==='hear'?'hqo':''}">${it.opts.map(o=>`<button class="opt center${done?(o===x?' ok':o===NQ.pick?' no':''):''}" data-o="${o.i}">${lab(o)}</button>`).join('')}</div>`;
+  }
+  const after=done?`<div class="ex"><div>${ko(x.k,'nk')} <button class="ib" id="nqSay2" aria-label="再念一次">🔊</button></div>${romLine(x.r,'sm')}<small>${esc(x.d)}＝${esc(x.zh)}${x.n?'・'+esc(x.n):''}</small>${NQ.res?`<div class="say">🎤 ${scoreLine(NQ.res)}</div>`:''}</div><p></p><button class="btn pri big" id="nqN">下一題</button>`:'';
+  el.innerHTML=`<div class="in"><div class="qhead"><button class="btn sm" id="nqX">✕ 結束</button><span class="muted">第 ${NQ.i+1} / ${NQ.items.length} 題・${NQT[it.t]}</span></div>
+   <div class="card center"><div class="muted small">${cz[1]} ${esc(cz[2])}</div>${ask}</div>${body}${after}</div>`;
+  $('#nqX').onclick=()=>{NQ=null;closeOverlay()};
+  const on=(id,f)=>{const b=$('#'+id);if(b)b.onclick=f};
+  on('nqSay',()=>speak(x.k));on('nqSay2',()=>speak(x.k));
+  on('nqN',()=>{NQ.i++;nqReset();drawNQ()});
+  on('nqHint',()=>{NQ.hint=Math.min(2,NQ.hint+1);drawNQ()});
+  on('nqShow',()=>{stopRec();NQ.done=1;drawNQ();speak(x.k)});
+  on('nqMic',()=>{const box=$('#nqRes'),i=NQ.i;box.textContent='🎤 請用韓文說出來…';
+    recognize().then(alts=>{if(!NQ||NQ.i!==i||NQ.done)return;const r=scoreSpeech(x.k,alts);
+      if(r.score>=80){NQ.res=r;NQ.done=1;NQ.ok++;drawNQ();speak(x.k)}
+      else{NQ.hint=Math.max(NQ.hint,1);NQ.tryMsg=`💪 ${r.score} 分　聽到：<span lang="ko">${esc(r.heard||'（沒聽到）')}</span><br><small class="muted">看提示再說一次，或按「看答案」。</small>`;drawNQ()}}).catch(e=>{if(NQ&&NQ.i===i&&$('#nqRes'))$('#nqRes').textContent=recErr(e)})});
+  $$('#nqOpts .opt').forEach(b=>b.onclick=()=>{if(NQ.done)return;const o=NX[+b.dataset.o];NQ.pick=o;NQ.done=1;if(o===x)NQ.ok++;drawNQ();speak(x.k)});
+  if(it.t==='hear'&&!done)speak(x.k);
 }
 /* 字母小測驗：see＝看字母選拼音；hear＝聽一個字選字（同一組很像的音：平音／送氣音／緊音、ㅓ／ㅗ、ㅜ／ㅡ…） */
 const HFAM=[['ㄱ','ㅋ','ㄲ'],['ㄷ','ㅌ','ㄸ'],['ㅂ','ㅍ','ㅃ'],['ㅈ','ㅊ','ㅉ'],['ㅅ','ㅆ','ㅎ'],['ㄴ','ㅁ','ㄹ']];
@@ -660,7 +775,7 @@ function renderStats(){
    <div class="card" id="bkCard"><h2>💾 備份與還原</h2><p class="muted">學習紀錄只存在這支手機的瀏覽器，不會上傳。換手機前請先匯出備份。</p>
     <p id="bkLast">${store.lastBackup?`上次匯出：${store.lastBackup}（${daysSince(store.lastBackup)} 天前）`:'還沒匯出過備份。'}</p>
     <div class="row"><button class="btn" id="bExp">💾 匯出備份</button><label class="btn">📂 匯入備份<input type="file" id="bImp" accept=".json,application/json" hidden></label><button class="btn" id="bReset">🗑 清除紀錄</button></div></div>
-   <div class="card"><h2>ℹ️ 關於</h2><p class="muted">日常韓語片語 500 V${APP_VERSION}<br>給初學者的 ${P.length} 個韓語日常片語，分 ${LV.map(l=>l.zh).join('、')}五級、${window.CATS.length} 種情境；每個片語都有羅馬拼音（照唸法寫）、中文、例句和語氣標籤。另有 ${DLG.length} 段日常對話（聽整段、角色練習）、字母入門、拼字練習和常見的音變。</p></div>`;
+   <div class="card"><h2>ℹ️ 關於</h2><p class="muted">日常韓語片語 500 V${APP_VERSION}<br>給初學者的 ${P.length} 個韓語日常片語，分 ${LV.map(l=>l.zh).join('、')}五級、${window.CATS.length} 種情境；每個片語都有羅馬拼音（照唸法寫）、中文、例句和語氣標籤。另有 ${DLG.length} 段日常對話（聽整段、角色練習）、字母入門、拼字練習、韓文數字（${NX.length} 個生活中的例子）和常見的音變。</p></div>`;
   const ws=$('#wkSpeak');if(ws)ws.onclick=()=>startStudy(weakList(10).map(x=>x.id),[],{speak:true});
   const wl=$('#wkListen');if(wl)wl.onclick=()=>startListen(weakList(10).map(x=>x.id),'常忘的片語');
   $('#sVoice').onclick=()=>speak('안녕하세요. 만나서 반가워요.');
@@ -672,9 +787,27 @@ function renderStats(){
   $('#sRate').onchange=e=>{store.set.rate=+e.target.value;save();speak('만나서 반가워요.')};
   $('#sFs').onchange=e=>{store.set.fs=+e.target.value;save();applySet()};
   $('#sTh').onchange=e=>{store.set.theme=e.target.value;save();applySet()};
-  $('#bExp').onclick=()=>{const b=new Blob([JSON.stringify({app:'kophrases500',ver:APP_VERSION,at:new Date().toISOString(),data:store})],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`kophrases500_backup_${today()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);store.lastBackup=today();save();$('#bkLast').textContent=`上次匯出：${store.lastBackup}（0 天前）`;toast('已匯出備份；建議存到 OneDrive')};
-  $('#bImp').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{const o=JSON.parse(t);if(o.app!=='kophrases500'||!o.data||o.data.v!==1)throw 0;if(!confirm('用備份檔取代目前的學習紀錄？'))return;store=Object.assign(blank(),o.data);store.set=Object.assign(blank().set,o.data.set||{});save();applySet();render();toast('✓ 已還原備份')}).catch(()=>toast('⚠️ 這不是本 App 的備份檔'))};
+  $('#bExp').onclick=exportBackup;
+  $('#bImp').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;f.text().then(t=>{const o=JSON.parse(t);if(o.app!=='kophrases500'||!o.data||o.data.v!==1)throw 0;
+    /* 先說明備份裡有什麼，免得用舊的或空的備份蓋掉目前的紀錄 */
+    const n=Object.keys(o.data.s||{}).length,dn=Object.keys(o.data.dlg||{}).length,last=Object.keys(o.data.days||{}).sort().pop(),at=String(o.at||'').slice(0,10);
+    if(!confirm(`備份檔${at?`（${at} 匯出）`:''}：學過 ${n} 個片語、練過 ${dn} 段對話${last?`，最後學習 ${last}`:''}。\n這支手機目前：學過 ${Object.keys(store.s).length} 個片語。\n\n用備份檔取代目前的學習紀錄？`))return;
+    store=Object.assign(blank(),o.data);store.set=Object.assign(blank().set,o.data.set||{});save();applySet();render();toast('✓ 已還原備份')}).catch(()=>toast('⚠️ 這不是本 App 的備份檔'))};
   $('#bReset').onclick=()=>{if(confirm('確定清除全部學習紀錄？建議先匯出備份。')){store=blank();save();applySet();render();toast('已清除')}};
+}
+/* 💾 匯出備份：手機用分享選單（iPhone 可以「儲存到檔案」或傳到 OneDrive、LINE；加到主畫面的 iPhone App 不能直接下載檔案），電腦直接下載 */
+function markBackup(){store.lastBackup=today();save();const b=$('#bkLast');if(b)b.textContent=`上次匯出：${store.lastBackup}（0 天前）`}
+async function exportBackup(){
+  const name=`kophrases500_backup_${today()}.json`,json=JSON.stringify({app:'kophrases500',ver:APP_VERSION,at:new Date().toISOString(),data:store});
+  if((IOS||/Android/i.test(navigator.userAgent))&&navigator.canShare&&navigator.share&&typeof File==='function'){
+    const f=new File([json],name,{type:'application/json'});
+    if(navigator.canShare({files:[f]})){
+      try{await navigator.share({files:[f],title:'日常韓語片語 500 備份'});markBackup();toast('✓ 已匯出備份');return}
+      catch(e){if(e&&e.name==='AbortError')return}
+    }
+  }
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([json],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  markBackup();toast('已匯出備份；建議存到 OneDrive');
 }
 function applySet(){
   document.documentElement.style.setProperty('--fs',store.set.fs+'px');
@@ -684,7 +817,7 @@ function applySet(){
 /* ---------- 11 啟動與更新 ---------- */
 let cur='today';
 function render(){({today:renderToday,list:renderList,dlg:renderDlg,hangul:renderHangul,quiz:renderQuiz,stats:renderStats})[cur]()}
-function go(pg){cur=pg;$$('.page').forEach(p=>p.classList.toggle('on',p.id==='pg-'+pg));$$('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.pg===pg));render();scrollTo(0,0)}
+function go(pg){cur=pg;$$('.page').forEach(p=>p.classList.toggle('on',p.id==='pg-'+pg));$$('.tabs button').forEach(b=>{b.classList.toggle('on',b.dataset.pg===pg);b.setAttribute('aria-selected',b.dataset.pg===pg)});render();scrollTo(0,0)}
 $$('.tabs button').forEach(b=>b.onclick=()=>go(b.dataset.pg));
 $('#appVer').textContent='V'+APP_VERSION;
 applySet();render();

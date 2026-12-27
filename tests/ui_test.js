@@ -1,5 +1,6 @@
 // 介面測試（Playwright／Chromium）：node tests/ui_test.js 網站網址
-// 手機尺寸、今日、學習卡片、片語清單、測驗、🎤 口說練習與韓文評分、🔤 字母頁、🎭 日常對話、聽力播放、設定、備份、離線、iPhone 提示、沒有韓文語音的提醒、
+// 手機尺寸、今日（今天的份做完、📲 加到主畫面）、學習卡片、片語清單（子音搜尋）、測驗（這 7 天學的）、🎤 口說練習與韓文評分（數字）、🔤 字母頁、🔢 韓文數字與數字小測驗、
+// 🎭 日常對話、聽力播放、設定、備份（iPhone 分享、匯入前說明）、離線、iPhone 提示、沒有韓文語音的提醒、
 // 和同一個網站上的英文版互不影響（學習紀錄名稱不同）
 const { chromium } = require('playwright');
 const URL0 = process.argv[2] || 'http://localhost:8080/';
@@ -77,6 +78,13 @@ const EN_KEY = 'phrases500v1', EN_REC = '{"v":1,"s":{"1":{"st":3,"due":"2099-01-
   ok((await p.locator('#phRows .ph strong').allInnerTexts()).includes('감사합니다.'), '搜尋羅馬拼音（不分空格）也找得到');
   await p.fill('#fq', '謝謝');
   ok(await p.locator('#phRows .ph').count() >= 3, '搜尋中文找得到');
+  await p.fill('#fq', 'ㄱㅅㅎㄴㄷ');
+  ok((await p.locator('#phRows .ph strong').allInnerTexts())[0] === '감사합니다.', '用子音搜尋：ㄱㅅㅎㄴㄷ → 감사합니다（片語本身符合的排在前面）');
+  await p.fill('#fq', '감ㅅ');
+  ok((await p.locator('#phRows .ph strong').allInnerTexts()).some(t => t.startsWith('감사')), '用 💡 提示的寫法搜尋：감ㅅ → 감사…');
+  await p.fill('#fq', '');
+  const fy = await p.evaluate(() => ({ y: document.querySelector('#phRows .ph').getBoundingClientRect().top, lvOne: document.querySelector('#flv').scrollWidth <= document.querySelector('#flv').clientWidth + 1 }));
+  ok(fy.y < 300 && fy.lvOne, `片語頁篩選區精簡：級別一行放得下、第一個片語在畫面上方（${Math.round(fy.y)} px）`);
   await p.fill('#fq', '');
   await p.selectOption('#ftn', 'C');
   const nC = await p.evaluate(() => window.PH.filter(r => r[9] === 'C').length);
@@ -100,6 +108,16 @@ const EN_KEY = 'phrases500v1', EN_REC = '{"v":1,"s":{"1":{"st":3,"due":"2099-01-
   for (let i = 0; i < 10; i++) { qtypes.add(await p.evaluate(() => Q.items[Q.i].t)); await p.locator('#qOpts .opt').first().click(); await p.click('#qN'); }
   ok((await p.locator('#study').innerText()).includes('測驗結果'), `測驗 10 題完成（題型：${[...qtypes].join('、')}）`);
   await p.click('#qEnd');
+  await p.click('#qsrc .chip[data-s="week"]');
+  ok(await p.locator('#qlv').count() === 0 && (await p.locator('#qsrc .chip.on').innerText()).includes('這 7 天學的'), '測驗範圍：📝 這 7 天學的');
+  await p.click('#qGo');
+  const wq = await p.evaluate(() => { const w = new Set(weekIds()); return Q.src === 'week' && Q.items.length >= 4 && Q.items.every(it => w.has(it.x.id)) });
+  for (let i = 0; i < 30 && await p.locator('#qOpts .opt').count(); i++) { await p.locator('#qOpts .opt').first().click(); await p.click('#qN'); }
+  ok(wq && (await p.locator('#study').innerText()).includes('測驗結果'), '只考這 7 天第一次學的片語');
+  await p.click('#qEnd');
+  ok((await p.locator('#pg-quiz').innerText()).includes('這 7 天學的'), '成績紀錄標出「這 7 天學的」');
+  await p.click('#qsrc .chip[data-s="lv"]');
+  ok(await p.locator('#qlv .chip').count() === 5, '測驗範圍改回「依級別」');
   const cz = await p.evaluate(() => P.filter(x => clozeOf(x)).length);
   ok(cz >= 480, `例句填空：${cz} 個片語可以出填空題`);
   ok(await p.evaluate(() => { for (let k = 0; k < 3; k++) if (!P.every(x => { const o = opts(x); return o.length === 4 && o.includes(x) && o.every((a, i) => o.every((b, j) => i === j || !clash(a, b))) })) return false; return true }), '測驗選項：每題 4 個，韓文、中文意思都不重複（例如 진짜요? 和 정말요? 不會同時出現）');
@@ -150,6 +168,13 @@ const EN_KEY = 'phrases500v1', EN_REC = '{"v":1,"s":{"1":{"st":3,"due":"2099-01-
     scoreSpeech('감사합니다.', ['감사']).score,
     scoreSpeech('감사합니다.', []).score]);
   ok(sc.slice(0, 8).every(x => x === 100) && sc[8] < 80 && sc[9] < 80 && sc[10] === 0, `韓文評分公平：常見辨識差異算對、說錯或沒說完扣分（${sc.join('/')}）`);
+  const ns = await p.evaluate(() => [
+    scoreSpeech('세 시 삼십 분', ['3시 30분']).score, scoreSpeech('세 시 삼십 분', ['3:30']).score, scoreSpeech('스물다섯 살', ['25살']).score,
+    scoreSpeech('유월 십육 일', ['6월 16일']).score, scoreSpeech('공일공 일이삼사 오육칠팔', ['010-1234-5678']).score, scoreSpeech('만 오천 원', ['15,000원']).score,
+    scoreSpeech('칠 번 버스', ['7번 버스']).score, scoreSpeech('한 번 더 말해 주세요.', ['1번 더 말해 주세요']).score, scoreSpeech('삼 개월', ['3개월']).score,
+    scoreSpeech('커피 두 잔 주세요.', ['커피 2잔 주세요']).score, scoreSpeech('일일구', ['119']).score, scoreSpeech('스무 살', ['20살']).score]);
+  ok(ns.every(x => x === 100), `數字評分：3시 30분、3:30、25살、6월 16일、電話號碼、15,000원、7번 버스、1번 더、3개월、2잔、119、20살 都換成正確唸法（${ns.join('/')}）`);
+  ok(await p.evaluate(() => scoreSpeech('세 시 삼십 분', ['4시 30분']).score < 100 && scoreSpeech('스물다섯 살', ['35살']).score < 100), '數字評分：說錯數字會扣分');
   const hl = await p.evaluate(() => scoreSpeech('민지 씨, 잘 지냈어요?', ['잘 지냈어요']).html);
   ok(hl.includes('class="skip"') && hl.includes('class="hit"') && hl.includes('class="miss"'), '評分畫面：綠色＝聽到、紅色＝沒聽到、灰色＝人名不算分');
   await p.click('#stEnd');
@@ -173,6 +198,31 @@ const EN_KEY = 'phrases500v1', EN_REC = '{"v":1,"s":{"1":{"st":3,"due":"2099-01-
   ok((await p.locator('#study').innerText()).includes('字母小測驗：') && await p.evaluate(() => store.hq.length === 1 && store.hq[0].n === 10), `字母小測驗 10 題完成、有記錄（題型：${[...hqt].join('、')}）`);
   ok(await p.evaluate(() => { for (let k = 0; k < 30; k++) { const it = hqItems(); if (it.length !== 10 || it.some(q => !q.opts.includes(q.a) || new Set(q.opts).size !== q.opts.length)) return false } return true }), '字母小測驗：每題的答案都在選項裡、選項不重複');
   await p.click('#hqEnd');
+  // 🔢 韓文數字：數字表（點一下念）、生活中的數字（🔊）、數字小測驗（聽唸法選數字、看數字選韓文、看數字說韓文）
+  const [NS, NN] = await p.evaluate(() => [window.NUMS.S.length, window.NUMS.N.length]);
+  ok(await p.locator('#numCard .nt').count() === NS + NN && await p.locator('#numCard details.nx').count() === 6, `🔢 韓文數字：漢字數字 ${NS} 個、固有數字 ${NN} 個、6 種生活中的數字`);
+  await p.click('#pg-hangul [data-jump="numCard"]');
+  ok(await p.waitForFunction(() => { const r = document.querySelector('#numCard').getBoundingClientRect(); return r.top >= 0 && r.top < 200 }, null, { timeout: 5000 }).then(() => true, () => false), '字母頁上方的「🔢 數字」可以直接跳到數字');
+  await p.evaluate(() => { window.__spoken = [] });
+  await p.locator('#numCard .nt[data-ng="N"][data-ni="0"]').click();
+  await p.waitForFunction(() => window.__spoken.includes('한'), null, { timeout: 5000 }).catch(() => {});
+  ok(await p.evaluate(() => window.__spoken[0] === '하나' && window.__spoken.includes('한')), '點數字：先念 하나，再念接單位時的 한');
+  await p.locator('details.nx[data-c="money"] summary').click();
+  await p.locator('#numCard [data-nx]').first().click();
+  ok(await p.evaluate(() => window.__spoken.includes('천 원')) && await p.locator('details.nx[data-c="money"][open]').count() === 1, '生活中的數字：打開「價錢」，點 🔊 念 천 원');
+  await p.click('#nqGo');
+  const nqt = new Set();
+  for (let i = 0; i < 10; i++) {
+    const t = await p.evaluate(() => NQ.items[NQ.i].t); nqt.add(t);
+    if (t === 'say') { await p.evaluate(() => { window.__say = NQ.items[NQ.i].x.k.replace(/\s/g, '') }); await p.click('#nqMic'); await p.waitForSelector('#nqN'); }
+    else await p.click(`#nqOpts .opt[data-o="${await p.evaluate(() => NQ.items[NQ.i].x.i)}"]`);
+    await p.click('#nqN');
+  }
+  ok((await p.locator('#study').innerText()).includes('數字小測驗：10 / 10') && await p.evaluate(() => store.nq.length === 1 && store.nq[0].ok === 10), `數字小測驗 10 題全對、有記錄（題型：${[...nqt].join('、')}）`);
+  ok(nqt.size === 3, '數字小測驗有三種題型：聽唸法選數字、看數字選韓文、看數字說韓文');
+  ok(await p.evaluate(() => { for (let k = 0; k < 30; k++) { const it = nqItems(); if (it.length !== 10 || new Set(it.map(q => q.x)).size !== 10 || it.some(q => q.t !== 'say' && (q.opts.length !== 4 || !q.opts.includes(q.x) || new Set(q.opts).size !== 4 || q.opts.some(o => o.c !== q.x.c)))) return false } return true }), '數字小測驗：10 題不重複；選項 4 個、答案在裡面、都是同一種情境');
+  await p.click('#nqEnd');
+  ok((await p.locator('#numCard').innerText()).includes('最近：'), '字母頁顯示最近的數字小測驗成績');
   // 🎭 日常對話：聽整段、角色練習（看韓文念／看提示說）、說錯不會跳、名字不算分、成績、下一段
   await p.click('.tabs button[data-pg="dlg"]');
   const ND = await p.evaluate(() => window.DIALOGS.length);
@@ -234,8 +284,8 @@ const EN_KEY = 'phrases500v1', EN_REC = '{"v":1,"s":{"1":{"st":3,"due":"2099-01-
   ok((await p.locator('#sMicRes').innerText()).includes('可以用'), '設定：🎤 麥克風測試（說 안녕하세요）');
   ok((await p.locator('#pg-stats').innerText()).includes('Test KR'), '設定：顯示用哪個韓文語音');
   await p.selectOption('#sRom', '0');
-  await p.click('.tabs button[data-pg="today"]'); await p.click('#goStudy');
-  ok(await p.locator('#fc .rom').count() === 0, '設定：隱藏羅馬拼音後，學習卡片只顯示韓文字');
+  await p.evaluate(() => startStudy([400, 401], [400, 401]));
+  ok(await p.locator('#fc .ko').count() === 1 && await p.locator('#fc .rom').count() === 0, '設定：隱藏羅馬拼音後，學習卡片只顯示韓文字');
   await p.click('#stX');
   await p.click('.tabs button[data-pg="stats"]'); await p.selectOption('#sRom', '1');
   ok((await p.locator('#pg-stats').innerText()).includes('常忘的片語') && await p.locator('#wkSpeak').count() === 1, '進度頁：常忘的片語清單和練習按鈕');
@@ -262,14 +312,28 @@ const EN_KEY = 'phrases500v1', EN_REC = '{"v":1,"s":{"1":{"st":3,"due":"2099-01-
   p.once('dialog', d => d.accept());
   await p.click('.tabs button[data-pg="stats"]'); await p.click('#bReset');
   ok(await p.evaluate(k => Object.keys(store.s).length === 0 && localStorage.getItem(k), EN_KEY) === EN_REC, '清除紀錄只清韓文版；同一個網站上英文版的學習紀錄不受影響');
+  // 匯入備份：先說明備份裡有什麼（匯出日期、學過幾個、練過幾段對話、最後學習日），確定後才取代
+  const bk = JSON.stringify({ app: 'kophrases500', ver: '1.1.0', at: '2026-12-24T10:00:00.000Z', data: { v: 1, s: { 1: { st: 2, due: '2099-01-01', n: 2, ok: 2, ng: 0 }, 2: { st: 1, due: '2099-01-01', n: 1, ok: 1, ng: 0 }, 3: { st: 6, due: '2099-01-01', n: 6, ok: 6, ng: 0 } }, fav: [], days: { '2026-12-22': 3, '2026-12-23': 5 }, quiz: [], hq: [], dlg: { 'greet-1': { best: 90, last: '2026-12-23', n: 1 } }, set: { lv: 2 } } });
+  let bmsg = '';
+  p.once('dialog', d => { bmsg = d.message(); d.accept() });
+  await p.setInputFiles('#bImp', { name: 'kophrases500_backup_2026-12-24.json', mimeType: 'application/json', buffer: Buffer.from(bk) });
+  await p.waitForFunction(() => Object.keys(store.s).length === 3, null, { timeout: 5000 }).catch(() => {});
+  ok(bmsg.includes('2026-12-24 匯出') && bmsg.includes('學過 3 個片語') && bmsg.includes('練過 1 段對話') && bmsg.includes('最後學習 2026-12-23') && bmsg.includes('目前：學過 0 個'), '匯入備份前先說明：匯出日期、學過幾個片語、練過幾段對話、最後學習日、這支手機目前的紀錄');
+  ok(await p.evaluate(() => Object.keys(store.s).length === 3 && store.set.lv === 2 && Array.isArray(store.nq) && store.set.rom === true), '匯入後換成備份的紀錄，缺少的欄位自動補上');
   // 📱 iPhone：靜音模式提醒、語音辨識要打開聽寫
   const ctxI = await b.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
   const pi = await ctxI.newPage();
-  await pi.addInitScript(() => { Object.defineProperty(window, 'speechSynthesis', { value: { speak(u) { setTimeout(() => u.onend && u.onend(), 5) }, cancel() {}, getVoices: () => [{ name: 'Yuna', lang: 'ko-KR' }] }, configurable: true }); window.SpeechSynthesisUtterance = function (t) { this.text = t } });
+  await pi.addInitScript(() => { Object.defineProperty(window, 'speechSynthesis', { value: { speak(u) { setTimeout(() => u.onend && u.onend(), 5) }, cancel() {}, getVoices: () => [{ name: 'Yuna', lang: 'ko-KR' }] }, configurable: true }); window.SpeechSynthesisUtterance = function (t) { this.text = t };
+    Object.defineProperty(navigator, 'canShare', { value: d => !!(d && d.files), configurable: true });
+    Object.defineProperty(navigator, 'share', { value: d => { window.__shared = d.files.map(f => f.name + ':' + f.type); return Promise.resolve() }, configurable: true }) });
   await pi.goto(URL0);
+  ok((await pi.locator('#instCard').innerText()).includes('分享') && (await pi.locator('#instCard').innerText()).includes('加入主畫面'), 'iPhone：今日頁說明用 Safari「分享 › 加入主畫面」');
   ok(await pi.evaluate(() => IOS && recErr('service-not-allowed').includes('啟用聽寫') && recErr('not-allowed').includes('網站設定') && recErr('language-not-supported').includes('韓文')), 'iPhone：語音辨識錯誤會說明要打開聽寫、允許麥克風、加入韓文鍵盤');
   await pi.click('#goListen');
   ok((await pi.locator('#study').innerText()).includes('靜音'), 'iPhone：聽力播放提醒關掉靜音模式');
+  await pi.click('#lsX'); await pi.click('.tabs button[data-pg="stats"]'); await pi.click('#bExp');
+  await pi.waitForFunction(() => window.__shared, null, { timeout: 5000 }).catch(() => {});
+  ok(await pi.evaluate(() => /^kophrases500_backup_\d{4}-\d\d-\d\d\.json:application\/json$/.test((window.__shared || [])[0]) && store.lastBackup === today()), 'iPhone：匯出備份用分享選單（可以儲存到檔案、OneDrive），記下備份日期');
   await ctxI.close();
   // 沒有韓文語音的手機：今日頁提醒去下載
   const ctxN = await b.newContext({ viewport: { width: 390, height: 844 } });
@@ -284,10 +348,35 @@ const EN_KEY = 'phrases500v1', EN_REC = '{"v":1,"s":{"1":{"st":3,"due":"2099-01-
   await p2.goto(URL0);
   await p2.evaluate(() => localStorage.setItem('kophrases500v1', JSON.stringify({ v: 1, s: { 1: { st: 3, due: '2099-01-01', n: 3, ok: 3, ng: 0 }, 2: { st: 6, due: '2099-01-01', n: 6, ok: 6, ng: 0 } }, fav: [3], days: {}, quiz: [], lastVer: '0.9.0', set: { lv: 1, newN: 10 } })));
   await p2.reload();
-  ok((await p2.locator('#pg-today').innerText()).includes(`2 / ${NP}`) && await p2.evaluate(() => store.set.rom === true && Array.isArray(store.hq) && typeof store.dlg === 'object' && store.set.dlgDiff === 'ko' && store.set.dlgAuto === true), '舊紀錄照常顯示，缺少的設定自動補預設值');
+  ok((await p2.locator('#pg-today').innerText()).includes(`2 / ${NP}`) && await p2.evaluate(() => store.set.rom === true && Array.isArray(store.hq) && typeof store.dlg === 'object' && store.set.dlgDiff === 'ko' && store.set.dlgAuto === true && Array.isArray(store.nq) && store.set.instHide === false), '舊紀錄照常顯示，缺少的設定自動補預設值');
   await p2.waitForSelector('#toast.on', { timeout: 5000 }).catch(() => {});
   ok((await p2.locator('#toast').innerText()).includes('已更新到 V'), '更新後第一次開啟：顯示這版的新功能');
   await p2.close();
+  // 今天的新片語學完：顯示「今天的份都完成了」、📝 考考這 7 天學的、➕ 再學 5 個；📲 加到主畫面（Android／電腦可以一鍵安裝、按「知道了」不再顯示）
+  const p3 = await ctx.newPage();
+  p3.on('pageerror', e => errs.push(e.message));
+  await p3.addInitScript(() => { Object.defineProperty(window, 'speechSynthesis', { value: { speak(u) { setTimeout(() => u.onend && u.onend(), 5) }, cancel() {}, getVoices: () => [{ name: 'Test KR', lang: 'ko-KR' }] }, configurable: true }); window.SpeechSynthesisUtterance = function (t) { this.text = t } });
+  await p3.goto(URL0);
+  await p3.evaluate(() => { const t = today(), s = {}; for (let i = 1; i <= 10; i++) s[i] = { st: 1, due: addDays(t, 1), n: 1, ok: 1, ng: 0, f: t }; s[11] = { st: 6, due: '2099-01-01', n: 0, ok: 0, ng: 0, f: t }; localStorage.setItem('kophrases500v1', JSON.stringify({ v: 1, s, fav: [], days: {}, quiz: [], lastVer: APP_VERSION, set: { lv: 1, newN: 10 } })) });
+  await p3.reload();
+  ok((await p3.locator('#pg-today').innerText()).includes('今天的份都完成了') && await p3.locator('#goStudy').isDisabled() && await p3.locator('#goWeekQuiz').count() === 1 && await p3.locator('#goMore').count() === 1, '今天的 10 個新片語學完：顯示「今天的份都完成了」、📝 考考這 7 天學的、➕ 再學 5 個（在清單標成已會的不算）');
+  await p3.click('#goMore');
+  ok(await p3.evaluate(() => S.q.length === 5 && S.q.every(id => S.nw.has(id) && !rec(id))), '➕ 再學 5 個新片語');
+  await p3.click('#stX');
+  await p3.click('#goWeekQuiz');
+  ok(await p3.evaluate(() => Q.src === 'week' && Q.items.length === 10 && Q.items.every(it => it.x.id <= 11)), '📝 考考這 7 天學的：只考這幾天第一次學的片語');
+  await p3.click('#qX');
+  ok(await p3.locator('#instCard').count() === 1, '📲 今日頁說明怎麼加到主畫面、怎麼從舊網址搬學習紀錄');
+  await p3.evaluate(() => { const e = new Event('beforeinstallprompt'); e.prompt = () => { window.__prompted = 1 }; e.userChoice = Promise.resolve({ outcome: 'dismissed' }); dispatchEvent(e) });
+  await p3.click('#instGo');
+  await p3.waitForFunction(() => !document.querySelector('#instGo'), null, { timeout: 5000 }).catch(() => {});
+  ok(await p3.evaluate(() => window.__prompted === 1) && await p3.locator('#instCard').count() === 1 && await p3.locator('#instGo').count() === 0, 'Android／電腦：「📲 安裝 App」一鍵安裝（沒有安裝時卡片還在）');
+  await p3.click('#instX');
+  await p3.reload();
+  ok(await p3.locator('#instCard').count() === 0 && await p3.evaluate(() => store.set.instHide === true), '按「知道了」後不再顯示');
+  await p3.click('.tabs button[data-pg="list"]');
+  ok(await p3.evaluate(() => [...document.querySelectorAll('.tabs button')].map(b => b.getAttribute('aria-selected')).join() === 'false,true,false,false,false,false'), '頁籤標出目前在哪一頁（螢幕閱讀器）');
+  await p3.close();
   ok(!errs.length, '沒有程式錯誤' + (errs.length ? '：' + errs.join(' | ') : ''));
   await b.close(); process.exit(fail ? 1 : 0);
 })();
